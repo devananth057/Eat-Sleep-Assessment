@@ -26,6 +26,10 @@ Evaluators can create a new account using the registration page and explore the 
 
 A demonstration administrator account can be provided privately to evaluators for testing restaurant management, food management and order status updates.
 
+ADMIN_EMAIL=admin@eatsleep.com
+ADMIN_PASSWORD=Password123!
+
+
 ### Payment Testing
 
 Card payment functionality has been manually verified. Evaluators should use Razorpay test mode and avoid real financial transactions.
@@ -124,21 +128,9 @@ cd backend
 npm ci
 ```
 
-Create a private `.env` file inside the backend directory:
+FRONTEND_URL=https://frontend-37g8.vercel.app
 
-```env
-PORT=3001
-MONGO_URI=your_mongodb_connection_string
-JWT_SECRET=your_secure_random_jwt_secret
-ADMIN_NAME=your_admin_name
-ADMIN_EMAIL=your_admin_email
-ADMIN_PASSWORD=your_secure_admin_password
-RAZORPAY_KEY_ID=your_test_key_id
-RAZORPAY_KEY_SECRET=your_test_key_secret
-FRONTEND_URL=http://localhost:3000
-```
 
-Generate a secure JWT secret if it is not already configured:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
@@ -193,13 +185,15 @@ Open `http://localhost:3000` in a browser.
 
 ![Shopping Cart](screenshots/cart.png)
 
+![Payment](screenshots/Payment.png)
+
 ### Order History
 
 ![Orders](screenshots/orders.png)
 
 ### Admin Dashboard
 
-![Admin Dashboard](screenshots/admin.png)
+![Admin Dashboard](screenshots/dashboard.png)
 
 ## AI Development Experience — Code0
 
@@ -222,7 +216,8 @@ I used Code0 to analyze existing test coverage and extend automated testing acro
 
 **Verification:** Code0 reported 34 backend tests and 15 frontend tests passing after this activity.
 
-![Code0 Testing](screenshots/code0-testing.png)
+
+![](image-2.png)
 
 ### Task 2: Backend Security and Authorization
 
@@ -240,7 +235,9 @@ Task 1 and Task 2 were integrated using Git branches, with controller conflicts 
 
 **Combined verification:** 46 backend tests and 15 frontend tests passed.
 
-![Code0 Security](screenshots/code0-security.png)
+![](image-3.png)
+
+![](image-4.png)
 
 ### Task 3: Payment Reliability and Order Management
 
@@ -256,17 +253,17 @@ Code0 identified a checkout reliability problem where payment verification depen
 
 Regression tests were added to verify the new behavior.
 
-![Code0 Payment](screenshots/code0-payment.png)
+![](image-1.png)
 
 ## Testing and Verification
 
 The final automated verification reported:
 
 | Testing Category | Passed | Failed |
-|---|---:|---:|
-| Backend | 49 | 0 |
-| Frontend | 17 | 0 |
-| Total | 66 | 0 |
+|---               |---:    |---:    |
+| Backend           | 49    |   0    |
+| Frontend          | 17    |   0    |
+| Total             | 66    |   0    |
 
 The frontend production build also compiled successfully.
 

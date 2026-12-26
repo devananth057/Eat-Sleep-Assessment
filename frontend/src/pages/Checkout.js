@@ -14,7 +14,7 @@ const loadRazorpayScript = () => new Promise((resolve) => {
 });
 
 function Checkout() {
-    const { cart, cartLoading, refreshCart } = useCart();
+    const { cart, cartLoading, cartError, refreshCart } = useCart();
     const [placing, setPlacing] = useState(false);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
@@ -82,6 +82,7 @@ function Checkout() {
     if (!items.length) {
         return (
             <main className="phase4-page">
+                {cartError && <div role="alert" className="phase4-alert error">{cartError}</div>}
                 <section className="phase4-empty">
                     <h2>Your cart is empty</h2>
                     <p>Add items before proceeding to checkout.</p>

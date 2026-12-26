@@ -2,6 +2,7 @@
 const Food = require("../models/Food");
 const Restaurant = require("../models/Restaurant");
 const sendSafeError = require("../utils/sendSafeError");
+const validateObjectBody = require("../utils/validateObjectBody");
 
 // GET AVAILABLE FOODS OF A RESTAURANT
 exports.getFoodsByRestaurant = async (req, res) => {
@@ -66,6 +67,7 @@ exports.getAdminFoodsByRestaurant = async (req, res) => {
 exports.addFood = async (req, res) => {
     try {
 
+        if (!validateObjectBody(req, res)) return;
         const {
             restaurant,
             name,
@@ -88,7 +90,7 @@ exports.addFood = async (req, res) => {
             });
         }
 
-        if (!Number.isFinite(Number(price)) || Number(price) < 0) {
+        if (price === "" || !Number.isFinite(Number(price)) || Number(price) < 0) {
             return res.status(400).json({
                 message: "Enter a valid food price"
             });
@@ -133,6 +135,7 @@ exports.addFood = async (req, res) => {
 exports.updateFood = async (req, res) => {
     try {
 
+        if (!validateObjectBody(req, res)) return;
         const food = await Food.findById(req.params.id);
 
         if (!food) {
@@ -159,6 +162,7 @@ exports.updateFood = async (req, res) => {
 
             if (
                 !Number.isFinite(Number(price)) ||
+                price === "" ||
                 Number(price) < 0
             ) {
                 return res.status(400).json({

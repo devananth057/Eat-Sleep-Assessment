@@ -15,6 +15,7 @@ const safePaymentErrors = new Set([
     "Invalid restaurant in cart",
     "Invalid cart total"
 ]);
+const validateObjectBody = require("../utils/validateObjectBody");
 
 const getCartSnapshot = async (userId) => {
     const cart = await Cart.findOne({ user: userId });
@@ -85,6 +86,7 @@ exports.createPaymentOrder = async (req, res) => {
 // Verify signature and confirm payment with Razorpay before creating the food order.
 exports.verifyPayment = async (req, res) => {
     try {
+        if (!validateObjectBody(req, res)) return;
         const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
         if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
             return res.status(400).json({ message: "Payment verification details are missing" });

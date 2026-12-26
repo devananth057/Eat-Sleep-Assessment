@@ -4,7 +4,7 @@ import { useCart } from "../context/CartContext";
 import "../styles/Cart.css";
 
 function Cart() {
-    const { cart, cartLoading, updateQuantity, removeFood, clear } = useCart();
+    const { cart, cartLoading, cartError, updateQuantity, removeFood, clear } = useCart();
     const [busyId, setBusyId] = useState("");
     
     const [error, setError] = useState("");
@@ -36,6 +36,7 @@ function Cart() {
                 <Link className="phase4-back-link" to="/restaurants">Continue Shopping</Link>
             </div>
 
+            {cartError && <div role="alert" className="phase4-alert error">{cartError}</div>}
 
             {error && <div className="phase4-alert error">{error}</div>}
 

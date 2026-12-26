@@ -14,16 +14,23 @@ export const CartProvider = ({ children }) => {
     const { user } = useAuth();
     const [cart, setCart] = useState({ items: [], subtotal: 0, total: 0 });
     const [cartLoading, setCartLoading] = useState(false);
+    const [cartError, setCartError] = useState("");
 
     const refreshCart = useCallback(async () => {
         if (!user || user.role === "admin") {
             setCart({ items: [], subtotal: 0, total: 0 });
+            setCartError("");
             return;
         }
         setCartLoading(true);
+        setCartError("");
         try {
             const data = await fetchCart();
             setCart(data || { items: [], subtotal: 0, total: 0 });
+        } catch (error) {
+            setCart({ items: [], subtotal: 0, total: 0 });
+            setCartError(error.response?.data?.message || "Unable to load your cart.");
+            throw error;
         } finally {
             setCartLoading(false);
         }
@@ -65,6 +72,7 @@ export const CartProvider = ({ children }) => {
         <CartContext.Provider value={{
             cart,
             cartLoading,
+            cartError,
             refreshCart,
             addFood,
             updateQuantity,

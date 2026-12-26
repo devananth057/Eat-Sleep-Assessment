@@ -4,6 +4,7 @@ const Cart = require("../models/Cart");
 const Food = require("../models/Food");
 const Restaurant = require("../models/Restaurant");
 const sendSafeError = require("../utils/sendSafeError");
+const validateObjectBody = require("../utils/validateObjectBody");
 
 const getCartResponse = async (cart) => {
 
@@ -68,6 +69,7 @@ exports.addToCart = async (req, res) => {
 
     try {
 
+        if (!validateObjectBody(req, res)) return;
         const { foodId, quantity = 1 } = req.body;
 
         if (!foodId || !mongoose.Types.ObjectId.isValid(foodId)) {
@@ -180,6 +182,7 @@ exports.updateCartQuantity = async (req, res) => {
 
     try {
 
+        if (!validateObjectBody(req, res)) return;
         const { foodId } = req.params;
         const { quantity } = req.body;
 

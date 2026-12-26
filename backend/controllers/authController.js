@@ -2,16 +2,23 @@
 const User = require("../models/User");
 const bcrypt = require("bcryptjs");
 const generateToken = require("../utils/generateToken");
+const validateObjectBody = require("../utils/validateObjectBody");
 
 // REGISTER USER
 exports.registerUser = async (req, res) => {
 
     try {
 
+        if (!validateObjectBody(req, res)) return;
         const { name, email, phone, password } = req.body;
 
         // Check empty fields
-        if (!name || !email || !phone || !password) {
+        if (
+            typeof name !== "string" || !name.trim() ||
+            typeof email !== "string" || !email.trim() ||
+            typeof phone !== "string" || !phone.trim() ||
+            typeof password !== "string" || !password
+        ) {
             return res.status(400).json({
                 message: "All fields are required"
             });
@@ -84,9 +91,11 @@ exports.loginUser = async (req, res) => {
 
     try {
 
+        if (!validateObjectBody(req, res)) return;
         const { email, password } = req.body;
 
-        if (!email || !password) {
+        if (typeof email !== "string" || !email.trim() ||
+            typeof password !== "string" || !password) {
             return res.status(400).json({
                 message: "Email and password are required"
             });

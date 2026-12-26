@@ -1,6 +1,7 @@
 
 const Restaurant = require("../models/Restaurant");
 const Food = require("../models/Food");
+const validateObjectBody = require("../utils/validateObjectBody");
 
 // GET ALL ACTIVE RESTAURANTS
 exports.getRestaurants = async (req, res) => {
@@ -83,6 +84,7 @@ exports.getRestaurantById = async (req, res) => {
 exports.addRestaurant = async (req, res) => {
     try {
 
+        if (!validateObjectBody(req, res)) return;
         const {
             name,
             description,
@@ -122,6 +124,7 @@ exports.addRestaurant = async (req, res) => {
 exports.updateRestaurant = async (req, res) => {
     try {
 
+        if (!validateObjectBody(req, res)) return;
         const {
             name,
             description,

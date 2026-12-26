@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const Order = require("../models/Order");
 const getRazorpay = require("../utils/razorpay");
 const { ACTIVE_STATUSES, NEXT_STATUS, refundState } = require("../utils/orderLifecycle");
+const validateObjectBody = require("../utils/validateObjectBody");
 
 const populateOrder = query => query.populate("restaurant", "name location image").populate("user", "name email phone");
 const validId = id => mongoose.Types.ObjectId.isValid(id);
@@ -79,6 +80,7 @@ exports.cancelMyOrder = async (req, res) => {
 exports.updateOrderStatus = async (req, res) => {
     try {
         const { id } = req.params;
+        if (!validateObjectBody(req, res)) return;
         const { status } = req.body;
         if (!validId(id)) return res.status(400).json({ message: "Invalid order ID" });
         const order = await Order.findById(id);

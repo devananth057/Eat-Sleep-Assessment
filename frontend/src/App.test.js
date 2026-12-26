@@ -1,12 +1,12 @@
 import React from "react";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import App from "./App";
-import {loginUser} from "./services/authService";
+import {loginUser,registerUser} from "./services/authService";
 import {getRestaurants,getRestaurant,getAllRestaurants} from "./services/restaurantService";
 import {getAvailableFoods,getFoodsByRestaurant} from "./services/foodService";
-import {getCart,addToCart,updateCartQuantity} from "./services/cartService";
+import {getCart,addToCart,updateCartQuantity,removeFromCart} from "./services/cartService";
 import {createPaymentOrder,verifyPayment} from "./services/paymentService";
-import {getMyOrders,getAllOrders,cancelOrder,refreshRefund} from "./services/orderService";
+import {getMyOrders,getAllOrders,cancelOrder,refreshRefund,updateOrderStatus} from "./services/orderService";
 jest.mock("./services/authService");
 jest.mock("./services/restaurantService");
 jest.mock("./services/foodService");
@@ -21,13 +21,15 @@ const order={_id:"012345678901234567890123",restaurant,items:[{name:food.name,qu
 const emptyCart={items:[],total:0,subtotal:0};
 const filledCart={restaurant,items:[{food:food._id,name:food.name,quantity:1,price:219,image:food.image,isAvailable:true}],total:219,subtotal:219};
 beforeEach(()=>{
-    localStorage.clear();window.history.replaceState(null,"","/");jest.clearAllMocks();
+    localStorage.clear();window.history.replaceState(null,"","/");jest.clearAllMocks();delete window.Razorpay;
     loginUser.mockResolvedValue({token:"simulated",user});
+    registerUser.mockResolvedValue({token:"simulated",user});
     getRestaurants.mockResolvedValue([restaurant]);getRestaurant.mockResolvedValue(restaurant);getAllRestaurants.mockResolvedValue([restaurant]);
     getAvailableFoods.mockResolvedValue([food]);getFoodsByRestaurant.mockResolvedValue([food]);
     getCart.mockResolvedValue(emptyCart);getMyOrders.mockResolvedValue({orders:[order]});getAllOrders.mockResolvedValue({orders:[order]});
     addToCart.mockResolvedValue({cart:filledCart});
     updateCartQuantity.mockResolvedValue({cart:{...filledCart,items:[{...filledCart.items[0],quantity:2}],total:438,subtotal:438}});
+    removeFromCart.mockResolvedValue({cart:emptyCart});
     cancelOrder.mockResolvedValue({message:"Order cancelled.",order:{...order,status:"Cancelled",refund:{status:"Pending",amount:219,id:"rfnd_test"}}});
     refreshRefund.mockResolvedValue({order:{...order,status:"Cancelled",refund:{status:"Processed",amount:219,id:"rfnd_test"}}});
     window.confirm=jest.fn(()=>true);
@@ -77,4 +79,94 @@ test("admin order status options are constrained to valid next step and cancella
     expect(await screen.findByRole("button",{name:"Mark preparing"})).toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Cancel order"})).toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"Mark ready"})).not.toBeInTheDocument();
+});
+test("protected customer and admin routes redirect users without the required role",async()=>{
+    window.history.replaceState(null,"","/my-orders");const {unmount}=render(<App/>);
+    expect(await screen.findByRole("heading",{name:"Welcome back"})).toBeInTheDocument();
+    expect(getMyOrders).not.toHaveBeenCalled();
+    unmount();
+    signedIn("/admin/orders");render(<App/>);
+    expect(await screen.findByRole("heading",{name:"Explore restaurants"})).toBeInTheDocument();
+    expect(getAllOrders).not.toHaveBeenCalled();
+});
+test("login and registration display service errors without navigating away",async()=>{
+    loginUser.mockRejectedValueOnce({response:{data:{message:"Account is locked."}}});
+    const {unmount}=render(<App/>);
+    fireEvent.change(screen.getByLabelText("Email address"),{target:{value:"test@example.test"}});
+    fireEvent.change(screen.getByLabelText("Password",{exact:true}),{target:{value:"Password123"}});
+    fireEvent.click(screen.getByRole("button",{name:"Sign in →"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Account is locked.");
+    unmount();
+    window.history.replaceState(null,"","/register");
+    registerUser.mockRejectedValueOnce({response:{data:{message:"Email already registered"}}});
+    render(<App/>);
+    fireEvent.change(screen.getByLabelText("Full name"),{target:{value:"Test Customer"}});
+    fireEvent.change(screen.getByLabelText("Email address"),{target:{value:"test@example.test"}});
+    fireEvent.change(screen.getByLabelText("Phone number"),{target:{value:"5551234"}});
+    fireEvent.change(screen.getByLabelText("Password"),{target:{value:"Password123"}});
+    fireEvent.click(screen.getByRole("button",{name:"Create account →"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Email already registered");
+});
+test("registration completes and redirects the new customer into restaurant discovery",async()=>{
+    window.history.replaceState(null,"","/register");render(<App/>);
+    fireEvent.change(screen.getByLabelText("Full name"),{target:{value:"Test Customer"}});
+    fireEvent.change(screen.getByLabelText("Email address"),{target:{value:"test@example.test"}});
+    fireEvent.change(screen.getByLabelText("Phone number"),{target:{value:"5551234"}});
+    fireEvent.change(screen.getByLabelText("Password"),{target:{value:"Password123"}});
+    fireEvent.click(screen.getByRole("button",{name:"Create account →"}));
+    expect(await screen.findByRole("heading",{name:"Explore restaurants"})).toBeInTheDocument();
+    expect(registerUser).toHaveBeenCalledWith({name:"Test Customer",email:"test@example.test",phone:"5551234",password:"Password123"});
+});
+test("cart exposes its loading state and reports quantity update failures",async()=>{
+    let resolveCart;
+    getCart.mockImplementationOnce(()=>new Promise(resolve=>{resolveCart=resolve;}));
+    signedIn("/cart");render(<App/>);
+    expect(await screen.findByText("Loading your cart...")).toBeInTheDocument();
+    resolveCart({...filledCart,items:[{...filledCart.items[0],quantity:2}],total:438,subtotal:438});
+    expect(await screen.findByRole("heading",{name:"Your Cart"})).toBeInTheDocument();
+    updateCartQuantity.mockRejectedValueOnce({response:{data:{message:"Dish is unavailable."}}});
+    fireEvent.click(screen.getByRole("button",{name:"−"}));
+    expect(await screen.findByText("Dish is unavailable.")).toBeInTheDocument();
+});
+test("initial cart loading errors are shown instead of presenting an empty cart as a successful load",async()=>{
+    signedIn("/cart");
+    getCart.mockRejectedValueOnce({response:{data:{message:"Cart service unavailable."}}});
+    render(<App/>);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cart service unavailable.");
+    expect(screen.getByRole("heading",{name:"Your cart is empty"})).toBeInTheDocument();
+});
+test("checkout reports cart loading failures alongside its empty-cart state",async()=>{
+    signedIn("/checkout");
+    getCart.mockRejectedValueOnce(new Error("offline"));
+    render(<App/>);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Unable to load your cart.");
+    expect(screen.getByRole("heading",{name:"Your cart is empty"})).toBeInTheDocument();
+});
+test("customer can remove the final cart item",async()=>{
+    signedIn("/cart");getCart.mockResolvedValue(filledCart);render(<App/>);
+    fireEvent.click(await screen.findByRole("button",{name:"Remove"}));
+    expect(await screen.findByRole("heading",{name:"Your cart is empty"})).toBeInTheDocument();
+    expect(removeFromCart).toHaveBeenCalledWith("f1");
+});
+test("checkout surfaces mocked Razorpay payment failures and releases its loading state",async()=>{
+    signedIn("/checkout");getCart.mockResolvedValue(filledCart);
+    createPaymentOrder.mockResolvedValue({key:"test",amount:21900,currency:"INR",razorpayOrderId:"order_test"});
+    window.Razorpay=class {on(name,handler){if(name==="payment.failed")this.failed=handler;}open(){this.failed({error:{description:"Card declined"}});}};
+    render(<App/>);
+    fireEvent.click(await screen.findByRole("button",{name:"Pay ₹219.00 & Place Order"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Card declined");
+    expect(screen.getByRole("button",{name:"Pay ₹219.00 & Place Order"})).toBeEnabled();
+});
+test("customer order history displays loading errors",async()=>{
+    signedIn("/my-orders");getMyOrders.mockRejectedValueOnce({response:{data:{message:"Orders service unavailable."}}});
+    render(<App/>);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Orders service unavailable.");
+});
+test("admin can advance an order to its next status",async()=>{
+    signedIn("/admin/orders","admin");
+    updateOrderStatus.mockResolvedValue({order:{...order,status:"Preparing"}});
+    render(<App/>);
+    fireEvent.click(await screen.findByRole("button",{name:"Mark preparing"}));
+    expect(updateOrderStatus).toHaveBeenCalledWith(order._id,"Preparing");
+    expect(await screen.findByRole("button",{name:"Mark ready"})).toBeInTheDocument();
 });

@@ -6,6 +6,31 @@ Eat & Sleep is a full-stack food ordering and management application developed u
 
 The application also provides an administrative dashboard for managing restaurants, food items and order statuses.
 
+
+
+## Live Demonstration and Application Access
+
+**Live Application:** https://frontend-37g8.vercel.app
+
+### Customer Access
+
+Evaluators can create a new account using the registration page and explore the following functionalities:
+
+- Restaurant and food browsing
+- Shopping cart management
+- Razorpay checkout
+- Order history and tracking
+- Order cancellation
+
+### Administrator Access
+
+A demonstration administrator account can be provided privately to evaluators for testing restaurant management, food management and order status updates.
+
+### Payment Testing
+
+Card payment functionality has been manually verified. Evaluators should use Razorpay test mode and avoid real financial transactions.
+
+
 ## Features and Functionality
 
 ### Customer Module

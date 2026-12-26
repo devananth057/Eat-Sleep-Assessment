@@ -46,6 +46,31 @@ const getCartSnapshot = async (userId) => {
     return { cart, restaurant, items, total };
 };
 
+const clearCartIfMatchesOrder = async (userId, order) => {
+    const currentCart = await Cart.findOne({
+        user: userId,
+        restaurant: order.restaurant
+    });
+    if (!currentCart) return;
+
+    const orderedItems = (order.items || []).map(item =>
+        `${String(item.food)}:${item.quantity}`
+    ).sort();
+    const cartItems = currentCart.items.map(item =>
+        `${String(item.food)}:${item.quantity}`
+    ).sort();
+    if (JSON.stringify(cartItems) !== JSON.stringify(orderedItems)) return;
+
+    await Cart.deleteOne({
+        _id: currentCart._id,
+        restaurant: currentCart.restaurant,
+        items: { $eq: currentCart.items.map(item => ({
+            food: item.food,
+            quantity: item.quantity
+        })) }
+    });
+};
+
 // Create a Razorpay order using the server-calculated cart amount.
 exports.createPaymentOrder = async (req, res) => {
     try {
@@ -62,7 +87,12 @@ exports.createPaymentOrder = async (req, res) => {
             user: req.user.id,
             razorpayOrderId: razorpayOrder.id,
             amount,
-            currency: "INR"
+            currency: "INR",
+            cartSnapshot: {
+                restaurant: snapshot.cart.restaurant,
+                items: snapshot.items,
+                total: snapshot.total
+            }
         });
 
         res.status(201).json({
@@ -140,19 +170,7 @@ exports.verifyPayment = async (req, res) => {
         };
         const sendExistingOrder = async order => {
             await finalizeAttempt(order);
-            const currentCart = await Cart.findOne({
-                user: req.user.id,
-                restaurant: order.restaurant
-            });
-            const orderedItems = (order.items || []).map(item =>
-                `${String(item.food)}:${item.quantity}`
-            ).sort();
-            const cartItems = currentCart?.items.map(item =>
-                `${String(item.food)}:${item.quantity}`
-            ).sort();
-            if (currentCart && JSON.stringify(cartItems) === JSON.stringify(orderedItems)) {
-                await Cart.deleteOne({ _id: currentCart._id });
-            }
+            await clearCartIfMatchesOrder(req.user.id, order);
             return res.status(200).json({
                 message: "Payment already verified and order placed",
                 order
@@ -168,9 +186,12 @@ exports.verifyPayment = async (req, res) => {
             return res.status(409).json({ message: "Payment order is being reconciled. Please contact support." });
         }
 
-        const snapshot = await getCartSnapshot(req.user.id);
-        if (Math.round(snapshot.total * 100) !== attempt.amount) {
-            return res.status(409).json({ message: "Cart total changed after payment started. Please contact support before retrying." });
+        let snapshot = attempt.cartSnapshot;
+        if (!snapshot) {
+            snapshot = await getCartSnapshot(req.user.id);
+            if (Math.round(snapshot.total * 100) !== attempt.amount) {
+                return res.status(409).json({ message: "Cart total changed after payment started. Please contact support before retrying." });
+            }
         }
 
         const reclaimBefore = new Date(Date.now() - 2 * 60 * 1000);
@@ -201,7 +222,7 @@ exports.verifyPayment = async (req, res) => {
         try {
             order = await Order.create({
                 user: req.user.id,
-                restaurant: snapshot.cart.restaurant,
+                restaurant: snapshot.restaurant || snapshot.cart.restaurant,
                 items: snapshot.items,
                 subtotal: snapshot.total,
                 total: snapshot.total,
@@ -221,7 +242,7 @@ exports.verifyPayment = async (req, res) => {
         }
 
         await finalizeAttempt(order);
-        await Cart.deleteOne({ _id: snapshot.cart._id });
+        await clearCartIfMatchesOrder(req.user.id, order);
 
         res.status(200).json({ message: "Payment verified and order placed successfully", order });
     } catch (error) {

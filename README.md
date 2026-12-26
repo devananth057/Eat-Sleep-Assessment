@@ -1,84 +1,283 @@
-# Eat & Sleep — updated full-stack food ordering project
+# Eat & Sleep — MERN Stack Food Ordering Platform
 
-React + Express + MongoDB + Razorpay. This is the updated version of the supplied project, with an original food-marketplace UI, real database-backed demo menus, customer cancellation and refund tracking.
+## Project Description
 
-## Setup (Windows / VS Code)
+Eat & Sleep is a full-stack food ordering and management application developed using the MERN stack. It provides customers with a platform to discover restaurants, browse food items, manage their shopping cart, complete online payments, track orders and request cancellations.
 
-Prerequisites: Node.js (use Node 22 or 24 LTS), npm, your working MongoDB URI and your Razorpay **test** credentials. Keep your original project as a backup. The ZIP intentionally excludes `node_modules`, the real `.env`, and build caches; package lock files are included.
+The application also provides an administrative dashboard for managing restaurants, food items and order statuses.
 
-1. Extract the ZIP and open the `EatAndSleep` folder in VS Code.
-2. **Copy your original working `backend/.env` into the new `backend` folder.** Keep your MongoDB URI, JWT secret, Razorpay key ID/secret and admin credentials. If starting from scratch, copy `.env.example` to `.env`, and replace each placeholder. Do not expose the secret in the frontend or commit the file. To generate a new JWT secret for a new installation:
-   ```powershell
-   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-   ```
-3. Open a backend terminal:
-   ```powershell
-   cd backend
-   npm ci
-   npm run seed
-   npm run dev
-   ```
-   The catalog seed creates eight fictional restaurants and 24 menu items in your configured database, preserving existing restaurants and food. It is safe to rerun without duplicating these demo entries, and does not overwrite demo entries edited by the admin. On an empty database, the backend also seeds automatically unless `SEED_DEMO_DATA=false`. For existing databases, use the explicit seed command above. Set `SEED_DEMO_DATA=false` after seeding if you do not want demo entries restored when starting against a completely empty database.
-4. Open a second terminal from the project root:
-   ```powershell
-   cd frontend
-   npm ci
-   npm start
-   ```
-5. Open http://localhost:3000. New users see the login page; register a customer account or use your existing one. For administration, sign in using the existing admin account specified in your original database / `.env`. New admin accounts are created at server startup when configured and absent.
+## Features and Functionality
 
-Backend health: http://localhost:5000/api/test. If you use different ports, set `FRONTEND_URL` in backend `.env` and `REACT_APP_API_URL` in frontend `.env` (e.g. `http://localhost:5000/api`), then restart both processes.
+### Customer Module
+- User registration and authentication.
+- Restaurant and food discovery.
+- Shopping cart management.
+- Online payment through Razorpay.
+- Order history and status tracking.
+- Order cancellation and refund tracking.
+- Payment verification recovery.
 
-## Customer features
+### Admin Module
+- Role-based administrative access.
+- Restaurant management.
+- Food item management.
+- Order management.
+- Order status updates.
+- Cancellation and refund monitoring.
 
-- Responsive marketplace: compact uniform restaurant and dish cards, category selection, text search covering foods and restaurants, vegetarian filter and sorting.
-- Food and restaurant photos are packaged WebP assets (AI-generated illustrative food photography; no external image dependencies for demo items). Demo prices, ratings and delivery estimates are fictional, not live vendor data.
-- Add to cart for every available food item, quantity controls, visible navigation and floating View Cart button.
-- Existing single-restaurant cart rule is preserved; clear or remove previous items to switch restaurants.
-- Cart quantities, cart total and checkout use backend prices; checkout still uses Razorpay order creation and verified captured payments.
-- Order history, details, status progress and customer Cancel order actions.
+### Security and Reliability
+- JWT-based authentication.
+- Password hashing using bcrypt.
+- Role-based authorization.
+- Login and registration rate limiting.
+- Server-side input validation.
+- Duplicate payment order prevention.
+- Immutable payment cart snapshots.
+- Safe API error handling.
 
-## Order lifecycle and refund rules
+## Technologies Used
 
-New → Preparing → Ready → Completed. Cancellation is allowed from New, Preparing and Ready, not after completion. Existing Pending and Confirmed orders are supported and displayed as New. Both customer and admin cancellation use the same atomic server transition. The owner-only customer cancellation endpoint checks authorization; admin access is still restricted by middleware.
+| Technology | Purpose |
+|---|---|
+| MongoDB | Database and persistent storage |
+| Express.js | Backend REST API framework |
+| React.js | Frontend development |
+| Node.js | Backend runtime |
+| Mongoose | Database modeling |
+| JWT | Authentication and authorization |
+| bcrypt | Password hashing |
+| Razorpay | Online payment integration |
+| Axios | Frontend API communication |
+| React Testing Library | Frontend testing |
+| Node Test Runner | Backend testing |
+| Code0 | AI-assisted development |
 
-A paid Razorpay order triggers one request for a full normal refund to its original payment method. The confirmation prompt informs the customer. The order status is separate from payment/refund status: cancellation does not itself prove money was returned. Refund statuses:
-- Requested: cancellation recorded; refund submission started.
-- Pending: the provider returned a pending refund.
-- Processed: the provider reported the refund processed.
-- NeedsReview: refund submission failed or returned an uncertain result; reconcile in Razorpay dashboard before considering any further refund.
-- NotRequired: no paid Razorpay transaction to refund.
+## Application Architecture
 
-The order details and admin order page can refresh existing refund status. If the provider response was uncertain, the refresh attempts to match the cancellation receipt in existing refunds. No automatic duplicate refund is made. In a NeedsReview case, the administrator should verify the original payment and actual refund in Razorpay dashboard, and reconcile manually if needed. Refund settlement and bank credit times are determined by Razorpay and the payment method.
+The application follows a layered client-server architecture.
 
-The existing Razorpay order verification is still required to place paid orders. The payment-order receipt was shortened to fit Razorpay's maximum receipt length. Test with your sandbox credentials before a live deployment.
+- **Presentation layer:** React components and pages.
+- **Communication layer:** REST APIs using Axios.
+- **Authentication layer:** JWT and authorization middleware.
+- **Business logic layer:** Express controllers.
+- **Data layer:** Mongoose models and MongoDB.
+- **Payment layer:** Razorpay Checkout and server-side payment verification.
 
-## API additions
+```mermaid
+flowchart TD
+    A[Customer / Administrator] --> B[React Frontend]
+    B --> C[REST API - Axios]
+    C --> D[Express and Node.js]
+    D --> E[Authentication Middleware]
+    E --> F[Business Logic Controllers]
+    F --> G[Mongoose Models]
+    G --> H[(MongoDB)]
+    F --> I[Razorpay Payment Gateway]
+```
 
-| Method | Path | Access |
-| --- | --- | --- |
-| GET | /api/foods | Available dishes from active restaurants |
-| PUT | /api/orders/:id/cancel | Authenticated owner |
-| GET | /api/orders/:id/refund | Owner or admin; checks existing refund status |
-| PUT | /api/orders/:id/status | Admin; valid next-state changes only |
+## Setup and Installation
 
-Existing auth, restaurant, food, cart and payment routes remain available. There is no direct unpaid order placement route.
+### Prerequisites
 
-Admin catalog image fields accept `https://...` URLs or bundled `/images/filename.webp` paths. Existing external images can still be used, with a local fallback in the customer catalog.
+- Node.js and npm
+- MongoDB or MongoDB Atlas account
+- Razorpay test credentials
+- Git
+- Visual Studio Code
 
-## Validation
+### Clone the Repository
 
-Run backend tests:
-```powershell
+```bash
+git clone https://github.com/devananth057/Eat-Sleep.git
+cd Eat-Sleep
+```
+
+### Backend Setup
+
+```bash
+cd backend
+npm ci
+```
+
+Create a private `.env` file inside the backend directory:
+
+```env
+PORT=3001
+MONGO_URI=your_mongodb_connection_string
+JWT_SECRET=your_secure_random_jwt_secret
+ADMIN_NAME=your_admin_name
+ADMIN_EMAIL=your_admin_email
+ADMIN_PASSWORD=your_secure_admin_password
+RAZORPAY_KEY_ID=your_test_key_id
+RAZORPAY_KEY_SECRET=your_test_key_secret
+FRONTEND_URL=http://localhost:3000
+```
+
+Generate a secure JWT secret if it is not already configured:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+Never commit real environment variables or credentials to GitHub.
+
+### Run the Backend
+
+```bash
+npm start
+```
+
+### Frontend Setup
+
+Open another terminal from the project root:
+
+```bash
+cd frontend
+npm ci
+```
+
+Create a frontend `.env` file for local development:
+
+```env
+REACT_APP_API_URL=http://localhost:3001/api
+```
+
+### Run the Frontend
+
+```bash
+npm start
+```
+
+Open `http://localhost:3000` in a browser.
+
+## Application Screenshots
+
+### Login Page
+
+![Login](screenshots/login.png)
+
+### Restaurant Listing
+
+![Restaurants](screenshots/restaurants.png)
+
+### Food Menu
+
+![Food Menu](screenshots/menu.png)
+
+### Shopping Cart
+
+![Shopping Cart](screenshots/cart.png)
+
+### Order History
+
+![Orders](screenshots/orders.png)
+
+### Admin Dashboard
+
+![Admin Dashboard](screenshots/admin.png)
+
+## AI Development Experience — Code0
+
+I used the Code0 VS Code extension to understand the existing application, plan development improvements, implement targeted changes, identify defects and verify functionality through automated testing.
+
+### Task 1: Automated Testing and Debugging
+
+I used Code0 to analyze existing test coverage and extend automated testing across customer and administrator workflows.
+
+**Problems identified:**
+- Malformed request bodies caused server errors.
+- Incorrect authentication input types were not properly handled.
+- Blank food prices could be treated as zero.
+- Cart API failures could be displayed as an empty cart.
+
+**Improvements implemented:**
+- Request and input validation.
+- Improved cart and checkout error handling.
+- Expanded backend and frontend automated tests.
+
+**Verification:** Code0 reported 34 backend tests and 15 frontend tests passing after this activity.
+
+![Code0 Testing](screenshots/code0-testing.png)
+
+### Task 2: Backend Security and Authorization
+
+I used Code0 to review authentication, authorization, sensitive data handling, API security and payment verification.
+
+**Improvements implemented:**
+- Current-user lookup to prevent reliance on stale JWT role claims.
+- JWT secret validation at startup.
+- Authentication endpoint rate limiting.
+- Concurrent payment verification protection.
+- Secure API error responses.
+- Additional security regression tests.
+
+Task 1 and Task 2 were integrated using Git branches, with controller conflicts resolved while preserving both implementations.
+
+**Combined verification:** 46 backend tests and 15 frontend tests passed.
+
+![Code0 Security](screenshots/code0-security.png)
+
+### Task 3: Payment Reliability and Order Management
+
+Code0 identified a checkout reliability problem where payment verification depended on the live cart rather than the original purchased items.
+
+**Improvements implemented:**
+- Immutable cart snapshots stored with new payment attempts.
+- Server-side amount mismatch detection.
+- Preservation of newly added or modified cart items.
+- Same-payment verification retry.
+- Improved refund reconciliation.
+- Protection against stale refund status updates and duplicate refund initiation.
+
+Regression tests were added to verify the new behavior.
+
+![Code0 Payment](screenshots/code0-payment.png)
+
+## Testing and Verification
+
+The final automated verification reported:
+
+| Testing Category | Passed | Failed |
+|---|---:|---:|
+| Backend | 49 | 0 |
+| Frontend | 17 | 0 |
+| Total | 66 | 0 |
+
+The frontend production build also compiled successfully.
+
+### Backend Tests
+
+```bash
 cd backend
 npm test
 ```
-Run frontend tests from the frontend directory:
-```powershell
+
+### Frontend Tests
+
+```bash
+cd frontend
 npm test -- --watchAll=false --runInBand
+```
+
+### Production Build
+
+```bash
 npm run build
 ```
 
-Verified in the development environment: production frontend build; backend syntax; nine isolated backend cancellation/refund/status tests and five React integration tests with mocked services, including simulated payment success, cart changes, cancellation and refund refresh. A live browser rendering check was unavailable due to the missing Chromium executable, and no live MongoDB/Razorpay transaction was performed.
+MongoDB and Razorpay interactions were mocked during automated verification. These tests do not represent live database or payment-provider integration testing.
 
-Before production, manually test login, restaurant filtering, quantity changes, checkout in Razorpay test mode, admin order transitions, cancellation and refund reconciliation with your configured database. Check the responsive layout on a phone, and run security review / deployment configuration for your production environment.
+## Known Limitations
+
+- Authentication rate limiting currently uses in-memory storage.
+- Legacy payment attempts do not contain immutable cart snapshots.
+- Reloading the checkout page may lose the client-side payment verification recovery context.
+- Uncertain payments and refunds may require manual reconciliation.
+- The unique payment-order index must be available in the deployed database.
+- Live MongoDB and Razorpay integration require separate verification using a development database and test credentials.
+
+## Conclusion
+
+Eat & Sleep demonstrates practical MERN stack development through frontend implementation, REST API development, database integration, authentication, payment processing, automated testing and administrative workflows.
+
+Code0 assisted with structured development planning, debugging, security improvements and payment reliability, while Git-based integration preserved the changes from each development activity.

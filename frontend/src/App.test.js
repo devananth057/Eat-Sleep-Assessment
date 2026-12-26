@@ -65,6 +65,35 @@ test("simulated Razorpay checkout verifies payment before displaying orders",asy
     render(<App/>);fireEvent.click(await screen.findByRole("button",{name:"Pay ₹219.00 & Place Order"}));expect(await screen.findByText("Payment successful. Your order has been placed.")).toBeInTheDocument();
     expect(verifyPayment).toHaveBeenCalledWith(response);delete window.Razorpay;
 });
+test("checkout refreshes changed totals without opening Razorpay",async()=>{
+    signedIn("/checkout");
+    getCart.mockResolvedValueOnce(filledCart).mockResolvedValueOnce({...filledCart,total:230,subtotal:230});
+    createPaymentOrder.mockResolvedValue({key:"test",amount:23000,currency:"INR",razorpayOrderId:"order_test"});
+    let checkoutOpened=false;
+    window.Razorpay=class {constructor(){checkoutOpened=true;}};
+    render(<App/>);
+    fireEvent.click(await screen.findByRole("button",{name:"Pay ₹219.00 & Place Order"}));
+    expect(await screen.findByText("Your cart or menu prices changed. Review the updated total before starting payment again.")).toBeInTheDocument();
+    expect(checkoutOpened).toBe(false);
+    expect(verifyPayment).not.toHaveBeenCalled();
+});
+test("checkout retries verification for the same successful payment without creating another payment",async()=>{
+    signedIn("/checkout");getCart.mockResolvedValue(filledCart);
+    createPaymentOrder.mockResolvedValue({key:"test",amount:21900,currency:"INR",razorpayOrderId:"order_test"});
+    const response={razorpay_order_id:"order_test",razorpay_payment_id:"pay_test",razorpay_signature:"test"};
+    verifyPayment.mockRejectedValueOnce({response:{data:{message:"Verification temporarily unavailable."}}})
+        .mockResolvedValueOnce({order});
+    window.Razorpay=class {constructor(options){this.options=options;}on(){}open(){this.options.handler(response);}};
+    render(<App/>);
+    fireEvent.click(await screen.findByRole("button",{name:"Pay ₹219.00 & Place Order"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Verification temporarily unavailable.");
+    fireEvent.click(screen.getByRole("button",{name:"Retry payment verification"}));
+    expect(await screen.findByText("Payment successful. Your order has been placed.")).toBeInTheDocument();
+    expect(verifyPayment).toHaveBeenCalledTimes(2);
+    expect(verifyPayment).toHaveBeenNthCalledWith(1,response);
+    expect(verifyPayment).toHaveBeenNthCalledWith(2,response);
+    expect(createPaymentOrder).toHaveBeenCalledTimes(1);
+});
 test("customer can cancel and refresh refund; terminal order loses cancel action",async()=>{
     signedIn("/my-orders");render(<App/>);
     fireEvent.click(await screen.findByRole("button",{name:"Cancel order"}));

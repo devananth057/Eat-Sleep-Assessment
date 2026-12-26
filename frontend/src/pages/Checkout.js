@@ -18,19 +18,52 @@ function Checkout() {
     const [placing, setPlacing] = useState(false);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
+    const [pendingVerification, setPendingVerification] = useState(null);
     const navigate = useNavigate();
     const items = cart?.items || [];
 
+    const verifySuccessfulPayment = async (response) => {
+        setPendingVerification(response);
+        setPlacing(true);
+        setError("");
+        try {
+            const result = await verifyPayment(response);
+            setPendingVerification(null);
+            await refreshCart().catch(() => {});
+            navigate("/my-orders", {
+                replace: true,
+                state: {
+                    successMessage: "Payment successful. Your order has been placed.",
+                    newOrderId: result.order?._id
+                }
+            });
+        } catch (verificationError) {
+            setError(verificationError.response?.data?.message ||
+                "Payment was received but verification failed. Retry verification for this payment or contact support with your Razorpay payment ID: " +
+                (response.razorpay_payment_id || "unavailable"));
+            setPlacing(false);
+        }
+    };
+
     const handlePayment = async () => {
+        if (pendingVerification) return;
         setPlacing(true);
         setError("");
         setNotice("");
 
         try {
+            const paymentOrder = await createPaymentOrder();
+            if (!Number.isFinite(Number(paymentOrder.amount)) ||
+                Number(paymentOrder.amount) !== Math.round(total * 100)) {
+                await refreshCart();
+                setNotice("Your cart or menu prices changed. Review the updated total before starting payment again.");
+                setPlacing(false);
+                return;
+            }
+
             const loaded = await loadRazorpayScript();
             if (!loaded) throw new Error("Unable to load Razorpay checkout. Check your internet connection.");
 
-            const paymentOrder = await createPaymentOrder();
             const options = {
                 key: paymentOrder.key,
                 amount: paymentOrder.amount,
@@ -39,24 +72,7 @@ function Checkout() {
                 description: "Food order payment",
                 order_id: paymentOrder.razorpayOrderId,
                 theme: { color: "#e85d2a" },
-                handler: async (response) => {
-                    try {
-                        const result = await verifyPayment(response);
-                        await refreshCart().catch(() => {});
-                        navigate("/my-orders", {
-                            replace: true,
-                            state: {
-                                successMessage: "Payment successful. Your order has been placed.",
-                                newOrderId: result.order?._id
-                            }
-                        });
-                    } catch (verificationError) {
-                        setError(verificationError.response?.data?.message ||
-                            "Payment was received but verification failed. Please contact support with your Razorpay payment ID: " +
-                            (response.razorpay_payment_id || "unavailable"));
-                        setPlacing(false);
-                    }
-                },
+                handler: verifySuccessfulPayment,
                 modal: {
                     ondismiss: () => {
                         setNotice("Payment window closed. Your order has not been placed.");
@@ -122,10 +138,17 @@ function Checkout() {
                     <div className="phase4-summary-total"><span>Total to pay</span><strong>₹{total.toFixed(2)}</strong></div>
                     <div className="phase4-payment-note">Payment method: Secure online payment via Razorpay</div>
                     <button className="phase4-primary-btn phase4-full-btn"
-                        disabled={placing || total <= 0 || items.some(item => item.isAvailable === false)}
+                        disabled={placing || Boolean(pendingVerification) || total <= 0 || items.some(item => item.isAvailable === false)}
                         onClick={handlePayment}>
-                        {placing ? "Processing..." : `Pay ₹${total.toFixed(2)} & Place Order`}
+                        {placing ? "Processing..." : pendingVerification ? "Verification required" : `Pay ₹${total.toFixed(2)} & Place Order`}
                     </button>
+                    {pendingVerification && (
+                        <button className="phase4-primary-btn phase4-full-btn"
+                            disabled={placing}
+                            onClick={() => verifySuccessfulPayment(pendingVerification)}>
+                            {placing ? "Verifying..." : "Retry payment verification"}
+                        </button>
+                    )}
                     <p className="phase4-safe-note">Your order is created only after Razorpay confirms the payment.</p>
                 </aside>
             </div>

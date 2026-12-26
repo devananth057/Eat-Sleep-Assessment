@@ -92,6 +92,11 @@ test("payment order uses the server-calculated cart amount and records a test pa
     assert.ok(gatewayOrder.receipt.length <= 40);
     assert.equal(attempt.amount, 4380);
     assert.equal(attempt.razorpayOrderId, razorpayOrderId);
+    assert.deepEqual(attempt.cartSnapshot, {
+        restaurant: restaurantId,
+        items: [{ food: foodId, name: "Test Dish", price: 21.9, quantity: 2, image: "/dish.webp" }],
+        total: 43.8
+    });
     assert.equal(res.body.key, "rzp_test_key");
 });
 
@@ -149,7 +154,12 @@ test("payment verification creates an order only for a matching captured payment
     let clearedCart;
     const attempt = {
         _id: new mongoose.Types.ObjectId(),
-        amount: 4380, currency: "INR", status: "created", order: undefined
+        amount: 4380, currency: "INR", status: "created", order: undefined,
+        cartSnapshot: {
+            restaurant: restaurantId,
+            items: [{ food: foodId, name: "Test Dish", price: 21.9, quantity: 2, image: "/dish.webp" }],
+            total: 43.8
+        }
     };
     t.mock.method(PaymentAttempt, "findOne", async filter => {
         assert.equal(filter.user, userId);
@@ -188,7 +198,58 @@ test("payment verification creates an order only for a matching captured payment
     assert.equal(createdOrder.payment.status, "Paid");
     assert.equal(attempt.status, "paid");
     assert.equal(attempt.order, orderId);
-    assert.deepEqual(clearedCart, { _id: cart._id });
+    assert.equal(clearedCart._id, cart._id);
+    assert.deepEqual(clearedCart.items.$eq, [{ food: foodId, quantity: 2 }]);
+});
+
+test("verification creates the paid snapshot and preserves a cart changed after checkout", async t => {
+    setPaymentSecret(t);
+    const changedFoodId = new mongoose.Types.ObjectId();
+    const changedCart = {
+        _id: new mongoose.Types.ObjectId(),
+        restaurant: restaurantId,
+        items: [{ food: changedFoodId, quantity: 2 }]
+    };
+    const attempt = {
+        _id: new mongoose.Types.ObjectId(),
+        amount: 4380,
+        currency: "INR",
+        status: "created",
+        cartSnapshot: {
+            restaurant: restaurantId,
+            items: [{ food: foodId, name: "Paid Dish", price: 21.9, quantity: 2, image: "/paid.webp" }],
+            total: 43.8
+        }
+    };
+    t.mock.method(PaymentAttempt, "findOne", async () => attempt);
+    t.mock.method(PaymentAttempt, "findOneAndUpdate", async (filter, update) => {
+        Object.assign(attempt, update.$set);
+        return attempt;
+    });
+    t.mock.method(PaymentAttempt, "updateOne", async (filter, update) => {
+        Object.assign(attempt, update.$set);
+    });
+    gateway = { payments: { fetch: async () => ({
+        order_id: razorpayOrderId, status: "captured", amount: 4380, currency: "INR"
+    }) } };
+    t.mock.method(Order, "findOne", async () => null);
+    let placedOrder;
+    t.mock.method(Order, "create", async value => { placedOrder = { _id: orderId, ...value }; return placedOrder; });
+    t.mock.method(Cart, "findOne", async () => changedCart);
+    let deleted = false;
+    t.mock.method(Cart, "deleteOne", async () => { deleted = true; });
+
+    const res = response();
+    await paymentController.verifyPayment(userRequest({ body: {
+        razorpay_order_id: razorpayOrderId,
+        razorpay_payment_id: paymentId,
+        razorpay_signature: paymentSignature()
+    } }), res);
+
+    assert.equal(res.code, 200);
+    assert.equal(placedOrder.items[0].food, foodId);
+    assert.equal(placedOrder.items[0].name, "Paid Dish");
+    assert.equal(deleted, false);
 });
 
 test("payment verification does not place orders for uncaptured or mismatched payments", async t => {
@@ -214,6 +275,7 @@ function setupOrder(t, {
     status = "New",
     paid = true,
     refundResponse = { id: "rfnd_test", status: "pending", amount: 4380 },
+    refundFetchResponse = { id: "rfnd_test", status: "processed", amount: 4380 },
     ownerId = userId
 } = {}) {
     const current = {
@@ -237,7 +299,9 @@ function setupOrder(t, {
                 if (refundResponse instanceof Error) throw refundResponse;
                 return refundResponse;
             },
-            fetchRefund: async () => ({ id: "rfnd_test", status: "processed", amount: 4380 }),
+            fetchRefund: async () => typeof refundFetchResponse === "function"
+                ? refundFetchResponse(current)
+                : refundFetchResponse,
             fetchMultipleRefund: async () => ({ items: [] })
         }
     };
@@ -255,9 +319,12 @@ function setupOrder(t, {
         return query(current);
     });
     t.mock.method(Order, "updateOne", async (filter, update) => {
-        if (!filter["refund.status"] || current.refund?.status === filter["refund.status"]) {
-            Object.assign(current, update.$set);
-        }
+        const statusFilter = filter["refund.status"];
+        if (statusFilter && typeof statusFilter === "object" && "$ne" in statusFilter &&
+            current.refund?.status === statusFilter.$ne) return;
+        if (statusFilter && typeof statusFilter !== "object" &&
+            current.refund?.status !== statusFilter) return;
+        Object.assign(current, update.$set);
     });
     return { current, get refundCalls() { return refundCalls; } };
 }
@@ -302,6 +369,23 @@ test("unpaid cancellation requires no refund and uncertain provider errors requi
     assert.equal(uncertain.refundCalls, 1);
 });
 
+test("cancellation keeps malformed or mismatched refund responses in review", async t => {
+    const state = setupOrder(t, {
+        refundResponse: {
+            id: "rfnd_test",
+            status: "processed",
+            amount: 1000,
+            payment_id: "pay_for_another_order"
+        }
+    });
+    const res = response();
+    await orderController.cancelMyOrder(userRequest({ params: { id: orderId } }), res);
+    assert.equal(res.body.order.refund.status, "NeedsReview");
+    assert.equal(res.body.order.refund.amount, 43.8);
+    assert.equal(res.body.order.refund.id, "rfnd_test");
+    assert.equal(state.refundCalls, 1);
+});
+
 test("admin order status transitions permit only the next lifecycle state", async t => {
     const state = setupOrder(t);
     const skipped = response();
@@ -336,3 +420,35 @@ test("refund refresh reads the existing provider refund and rejects malformed or
     await orderController.refreshRefund(userRequest({ params: { id: "bad" } }), invalid);
     assert.equal(invalid.code, 400);
 });
+
+test("refund refresh rejects mismatched provider details without downgrading processed refunds", async t => {
+    const mismatch = setupOrder(t, {
+        status: "Cancelled",
+        refundFetchResponse: {
+            id: "rfnd_unrelated",
+            status: "processed",
+            amount: 4380,
+            payment_id: paymentId
+        }
+    });
+    mismatch.current.refund = { status: "Pending", id: "rfnd_test", amount: 43.8 };
+    const rejected = response();
+    await orderController.refreshRefund(userRequest({ params: { id: orderId } }), rejected);
+    assert.equal(rejected.code, 409);
+    assert.equal(mismatch.current.refund.status, "NeedsReview");
+    assert.equal(mismatch.refundCalls, 0);
+
+    const stale = setupOrder(t, {
+        status: "Cancelled",
+        refundFetchResponse: current => {
+            current.refund.status = "Processed";
+            return { id: "rfnd_test", status: "pending", amount: 4380, payment_id: paymentId };
+        }
+    });
+    stale.current.refund = { status: "Pending", id: "rfnd_test", amount: 43.8 };
+    const refreshed = response();
+    await orderController.refreshRefund(userRequest({ params: { id: orderId } }), refreshed);
+    assert.equal(refreshed.code, 200);
+    assert.equal(stale.current.refund.status, "Processed");
+});
+

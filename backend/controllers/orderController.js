@@ -8,6 +8,14 @@ const populateOrder = query => query.populate("restaurant", "name location image
 const validId = id => mongoose.Types.ObjectId.isValid(id);
 const isOwner = (order, req) => String(order.user?._id || order.user) === String(req.user.id);
 const canView = (order, req) => isOwner(order, req) || req.user.role === "admin";
+const refundFields = refund => typeof refund?.toObject === "function" ? refund.toObject() : refund || {};
+const matchesExpectedRefund = (refund, order) =>
+    typeof refund?.id === "string" && refund.id.length > 0 &&
+    (!order.refund?.id || refund.id === order.refund.id) &&
+    Number.isInteger(refund.amount) && refund.amount === Math.round(order.total * 100) &&
+    (refund.payment_id === undefined || refund.payment_id === order.payment.razorpayPaymentId) &&
+    (refund.receipt === undefined || refund.receipt === `cancel_${order._id}`) &&
+    ["pending", "processed"].includes(refund.status);
 
 exports.getMyOrders = async (req, res) => {
     try {
@@ -58,7 +66,17 @@ async function cancelOrder(order, req, res, actor) {
                 receipt: `cancel_${order._id}`,
                 notes: { orderId: String(order._id) }
             });
-            refundUpdate = { status: refundState(refund.status), id: refund.id, amount: refund.amount / 100, updatedAt: new Date() };
+            if (matchesExpectedRefund(refund, order)) {
+                refundUpdate = { status: refundState(refund.status), id: refund.id, amount: order.total, updatedAt: new Date() };
+            } else {
+                refundUpdate = {
+                    status: "NeedsReview",
+                    ...(typeof refund?.id === "string" && refund.id ? { id: refund.id } : {}),
+                    amount: order.total,
+                    updatedAt: new Date()
+                };
+                console.error("Refund response requires reconciliation for order", String(order._id));
+            }
         } catch (error) {
             refundUpdate = { status: "NeedsReview", amount: order.total, updatedAt: new Date() };
             console.error("Refund needs reconciliation for order", String(order._id));
@@ -106,6 +124,9 @@ exports.refreshRefund = async (req, res) => {
         if (order.status !== "Cancelled" || !order.payment?.razorpayPaymentId || !order.refund?.status || order.refund.status === "NotRequired") {
             return res.status(409).json({ message: "No refund to check" });
         }
+        if (order.refund.status === "Processed") {
+            return res.json({ message: "Refund status refreshed", order: await populateOrder(Order.findById(order._id)) });
+        }
         const gateway = getRazorpay();
         let refund;
         if (order.refund.id) {
@@ -113,10 +134,33 @@ exports.refreshRefund = async (req, res) => {
         } else {
             const result = await gateway.payments.fetchMultipleRefund(order.payment.razorpayPaymentId, { count: 100 });
             refund = (result.items || []).find(r =>
-                r.amount === Math.round(order.total * 100) && r.receipt === `cancel_${order._id}`);
+                matchesExpectedRefund(r, order));
         }
-        if (!refund) return res.status(409).json({ message: "Refund not confirmed. Contact the restaurant administrator for reconciliation." });
-        await Order.updateOne({ _id: order._id }, { $set: { refund: { status: refundState(refund.status), id: refund.id, amount: refund.amount / 100, updatedAt: new Date() } } });
+        if (!refund) {
+            if (order.refund.id) {
+                await Order.updateOne(
+                    { _id: order._id, status: "Cancelled", "refund.status": { $ne: "Processed" } },
+                    { $set: { refund: { ...refundFields(order.refund), status: "NeedsReview", amount: order.total, updatedAt: new Date() } } }
+                );
+            }
+            return res.status(409).json({ message: "Refund not confirmed. Contact the restaurant administrator for reconciliation." });
+        }
+        if (!matchesExpectedRefund(refund, order)) {
+            await Order.updateOne(
+                { _id: order._id, status: "Cancelled", "refund.status": { $ne: "Processed" } },
+                { $set: { refund: {
+                    ...refundFields(order.refund),
+                    status: "NeedsReview",
+                    amount: order.total,
+                    updatedAt: new Date()
+                } } }
+            );
+            return res.status(409).json({ message: "Refund details do not match this order. Contact the restaurant administrator for reconciliation." });
+        }
+        await Order.updateOne(
+            { _id: order._id, status: "Cancelled", "refund.status": { $ne: "Processed" } },
+            { $set: { refund: { status: refundState(refund.status), id: refund.id, amount: order.total, updatedAt: new Date() } } }
+        );
         res.json({ message: "Refund status refreshed", order: await populateOrder(Order.findById(order._id)) });
     } catch (error) { res.status(502).json({ message: "Unable to check refund status. Please try again later." }); }
 };

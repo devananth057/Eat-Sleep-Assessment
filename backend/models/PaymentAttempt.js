@@ -5,8 +5,10 @@ const paymentAttemptSchema = new mongoose.Schema({
     razorpayOrderId: { type: String, required: true, unique: true },
     amount: { type: Number, required: true }, // paise
     currency: { type: String, default: "INR" },
-    status: { type: String, enum: ["created", "paid", "failed"], default: "created" },
-    order: { type: mongoose.Schema.Types.ObjectId, ref: "Order" }
+    status: { type: String, enum: ["created", "verifying", "paid", "failed"], default: "created" },
+    order: { type: mongoose.Schema.Types.ObjectId, ref: "Order" },
+    verificationStartedAt: Date,
+    razorpayPaymentId: String
 }, { timestamps: true });
 
 module.exports = mongoose.model("PaymentAttempt", paymentAttemptSchema);

@@ -6,6 +6,15 @@ const Restaurant = require("../models/Restaurant");
 const User = require("../models/User");
 const Order = require("../models/Order");
 const PaymentAttempt = require("../models/PaymentAttempt");
+const sendSafeError = require("../utils/sendSafeError");
+
+const safePaymentErrors = new Set([
+    "Your cart is empty",
+    "Restaurant is currently unavailable",
+    "One or more food items are unavailable. Please update your cart.",
+    "Invalid restaurant in cart",
+    "Invalid cart total"
+]);
 
 const getCartSnapshot = async (userId) => {
     const cart = await Cart.findOne({ user: userId });
@@ -63,7 +72,13 @@ exports.createPaymentOrder = async (req, res) => {
             businessName: "Eat & Sleep"
         });
     } catch (error) {
-        res.status(400).json({ message: error.message || "Unable to initiate payment" });
+        sendSafeError(res, error, {
+            context: "Payment order creation",
+            message: safePaymentErrors.has(error?.message)
+                ? error.message
+                : "Unable to initiate payment",
+            status: 400
+        });
     }
 };
 
@@ -81,12 +96,6 @@ exports.verifyPayment = async (req, res) => {
         });
         if (!attempt) return res.status(404).json({ message: "Payment session not found" });
 
-        // Idempotent response if the same payment was already processed.
-        if (attempt.status === "paid" && attempt.order) {
-            const existingOrder = await Order.findById(attempt.order);
-            return res.status(200).json({ message: "Payment already verified and order placed", order: existingOrder });
-        }
-
         const expectedSignature = crypto
             .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
             .update(`${razorpay_order_id}|${razorpay_payment_id}`)
@@ -95,9 +104,15 @@ exports.verifyPayment = async (req, res) => {
         const signaturesMatch = expectedSignature.length === razorpay_signature.length &&
             crypto.timingSafeEqual(Buffer.from(expectedSignature), Buffer.from(razorpay_signature));
         if (!signaturesMatch) {
-            attempt.status = "failed";
-            await attempt.save();
+            await PaymentAttempt.updateOne(
+                { _id: attempt._id, status: "created" },
+                { $set: { status: "failed" } }
+            );
             return res.status(400).json({ message: "Invalid payment signature" });
+        }
+
+        if (attempt.razorpayPaymentId && attempt.razorpayPaymentId !== razorpay_payment_id) {
+            return res.status(400).json({ message: "Payment does not match this payment session" });
         }
 
         const payment = await getRazorpay().payments.fetch(razorpay_payment_id);
@@ -106,33 +121,114 @@ exports.verifyPayment = async (req, res) => {
             return res.status(400).json({ message: "Payment is not captured or payment details do not match. Please contact support if money was deducted." });
         }
 
+        const findExistingOrder = () => Order.findOne({
+            "payment.razorpayOrderId": razorpay_order_id,
+            "payment.razorpayPaymentId": razorpay_payment_id,
+            user: req.user.id
+        });
+        const finalizeAttempt = async order => {
+            await PaymentAttempt.updateOne(
+                { _id: attempt._id, status: { $in: ["created", "verifying", "paid"] } },
+                {
+                    $set: { status: "paid", order: order._id, razorpayPaymentId: razorpay_payment_id },
+                    $unset: { verificationStartedAt: 1 }
+                }
+            );
+            return order;
+        };
+        const sendExistingOrder = async order => {
+            await finalizeAttempt(order);
+            const currentCart = await Cart.findOne({
+                user: req.user.id,
+                restaurant: order.restaurant
+            });
+            const orderedItems = (order.items || []).map(item =>
+                `${String(item.food)}:${item.quantity}`
+            ).sort();
+            const cartItems = currentCart?.items.map(item =>
+                `${String(item.food)}:${item.quantity}`
+            ).sort();
+            if (currentCart && JSON.stringify(cartItems) === JSON.stringify(orderedItems)) {
+                await Cart.deleteOne({ _id: currentCart._id });
+            }
+            return res.status(200).json({
+                message: "Payment already verified and order placed",
+                order
+            });
+        };
+
+        const existingOrder = await findExistingOrder();
+        if (existingOrder) return await sendExistingOrder(existingOrder);
+
+        if (attempt.status === "paid") {
+            const paidOrder = attempt.order ? await Order.findById(attempt.order) : null;
+            if (paidOrder) return await sendExistingOrder(paidOrder);
+            return res.status(409).json({ message: "Payment order is being reconciled. Please contact support." });
+        }
+
         const snapshot = await getCartSnapshot(req.user.id);
         if (Math.round(snapshot.total * 100) !== attempt.amount) {
             return res.status(409).json({ message: "Cart total changed after payment started. Please contact support before retrying." });
         }
 
-        const order = await Order.create({
-            user: req.user.id,
-            restaurant: snapshot.cart.restaurant,
-            items: snapshot.items,
-            subtotal: snapshot.total,
-            total: snapshot.total,
-            status: "New",
-            payment: {
-                method: "Razorpay",
-                status: "Paid",
-                razorpayOrderId: razorpay_order_id,
-                razorpayPaymentId: razorpay_payment_id
-            }
-        });
+        const reclaimBefore = new Date(Date.now() - 2 * 60 * 1000);
+        const claimedAttempt = await PaymentAttempt.findOneAndUpdate(
+            {
+                _id: attempt._id,
+                $or: [
+                    { status: "created" },
+                    { status: "verifying", verificationStartedAt: { $lt: reclaimBefore } }
+                ]
+            },
+            {
+                $set: {
+                    status: "verifying",
+                    verificationStartedAt: new Date(),
+                    razorpayPaymentId: razorpay_payment_id
+                }
+            },
+            { new: true }
+        );
+        if (!claimedAttempt) {
+            const orderPlacedByConcurrentRequest = await findExistingOrder();
+            if (orderPlacedByConcurrentRequest) return await sendExistingOrder(orderPlacedByConcurrentRequest);
+            return res.status(409).json({ message: "Payment verification is already in progress. Please retry shortly." });
+        }
 
-        attempt.status = "paid";
-        attempt.order = order._id;
-        await attempt.save();
+        let order;
+        try {
+            order = await Order.create({
+                user: req.user.id,
+                restaurant: snapshot.cart.restaurant,
+                items: snapshot.items,
+                subtotal: snapshot.total,
+                total: snapshot.total,
+                status: "New",
+                payment: {
+                    method: "Razorpay",
+                    status: "Paid",
+                    razorpayOrderId: razorpay_order_id,
+                    razorpayPaymentId: razorpay_payment_id
+                }
+            });
+        } catch (error) {
+            if (error.code !== 11000) throw error;
+            const concurrentlyCreatedOrder = await findExistingOrder();
+            if (!concurrentlyCreatedOrder) throw error;
+            return await sendExistingOrder(concurrentlyCreatedOrder);
+        }
+
+        await finalizeAttempt(order);
         await Cart.deleteOne({ _id: snapshot.cart._id });
 
         res.status(200).json({ message: "Payment verified and order placed successfully", order });
     } catch (error) {
-        res.status(400).json({ message: error.message || "Unable to verify payment" });
+        sendSafeError(res, error, {
+            context: "Payment verification",
+            message: safePaymentErrors.has(error?.message)
+                ? error.message
+                : "Unable to verify payment",
+            status: 400
+        });
     }
 };

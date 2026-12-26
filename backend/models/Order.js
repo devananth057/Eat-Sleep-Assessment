@@ -99,4 +99,14 @@ const orderSchema = new mongoose.Schema({
     timestamps: true
 });
 
+orderSchema.index(
+    { "payment.razorpayOrderId": 1 },
+    {
+        unique: true,
+        partialFilterExpression: {
+            "payment.razorpayOrderId": { $type: "string" }
+        }
+    }
+);
+
 module.exports = mongoose.model("Order", orderSchema);

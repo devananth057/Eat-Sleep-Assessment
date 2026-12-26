@@ -1,6 +1,7 @@
 
 const Food = require("../models/Food");
 const Restaurant = require("../models/Restaurant");
+const sendSafeError = require("../utils/sendSafeError");
 
 // GET AVAILABLE FOODS OF A RESTAURANT
 exports.getFoodsByRestaurant = async (req, res) => {
@@ -31,8 +32,9 @@ exports.getFoodsByRestaurant = async (req, res) => {
             });
         }
 
-        res.status(500).json({
-            message: error.message
+        sendSafeError(res, error, {
+            context: "Restaurant food lookup",
+            message: "Unable to load restaurant menu"
         });
 
     }
@@ -51,8 +53,9 @@ exports.getAdminFoodsByRestaurant = async (req, res) => {
 
     } catch (error) {
 
-        res.status(500).json({
-            message: error.message
+        sendSafeError(res, error, {
+            context: "Admin food lookup",
+            message: "Unable to load food items"
         });
 
     }
@@ -117,8 +120,9 @@ exports.addFood = async (req, res) => {
 
     } catch (error) {
 
-        res.status(500).json({
-            message: error.message
+        sendSafeError(res, error, {
+            context: "Food creation",
+            message: "Unable to create food item"
         });
 
     }
@@ -182,8 +186,9 @@ exports.updateFood = async (req, res) => {
 
     } catch (error) {
 
-        res.status(500).json({
-            message: error.message
+        sendSafeError(res, error, {
+            context: "Food update",
+            message: "Unable to update food item"
         });
 
     }
@@ -210,8 +215,9 @@ exports.deleteFood = async (req, res) => {
 
     } catch (error) {
 
-        res.status(500).json({
-            message: error.message
+        sendSafeError(res, error, {
+            context: "Food deletion",
+            message: "Unable to delete food item"
         });
 
     }
@@ -225,5 +231,5 @@ exports.getAvailableFoods = async (req, res) => {
         const foods = await Food.find({ isAvailable: true, restaurant: { $in: restaurants.map(r => r._id) } })
             .populate("restaurant", "name location").sort({ createdAt: -1 });
         res.json(foods);
-    } catch (error) { res.status(500).json({ message: "Unable to load food catalog" }); }
+    } catch (error) { sendSafeError(res, error, { context: "Food catalog lookup", message: "Unable to load food catalog" }); }
 };

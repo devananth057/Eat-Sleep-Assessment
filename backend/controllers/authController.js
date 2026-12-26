@@ -2,6 +2,7 @@
 const User = require("../models/User");
 const bcrypt = require("bcryptjs");
 const generateToken = require("../utils/generateToken");
+const sendSafeError = require("../utils/sendSafeError");
 
 // REGISTER USER
 exports.registerUser = async (req, res) => {
@@ -70,8 +71,9 @@ exports.registerUser = async (req, res) => {
 
     } catch (error) {
 
-        res.status(500).json({
-            message: error.message
+        sendSafeError(res, error, {
+            context: "User registration",
+            message: "Unable to register user"
         });
 
     }
@@ -136,8 +138,9 @@ exports.loginUser = async (req, res) => {
 
     } catch (error) {
 
-        res.status(500).json({
-            message: error.message
+        sendSafeError(res, error, {
+            context: "User login",
+            message: "Unable to login"
         });
 
     }
@@ -163,8 +166,9 @@ exports.getProfile = async (req, res) => {
 
     } catch (error) {
 
-        res.status(500).json({
-            message: error.message
+        sendSafeError(res, error, {
+            context: "Profile lookup",
+            message: "Unable to load profile"
         });
 
     }

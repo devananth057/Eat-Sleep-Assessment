@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const Cart = require("../models/Cart");
 const Food = require("../models/Food");
 const Restaurant = require("../models/Restaurant");
+const sendSafeError = require("../utils/sendSafeError");
 
 const getCartResponse = async (cart) => {
 
@@ -139,8 +140,9 @@ exports.addToCart = async (req, res) => {
 
     } catch (error) {
 
-        res.status(500).json({
-            message: error.message
+        sendSafeError(res, error, {
+            context: "Cart addition",
+            message: "Unable to add item to cart"
         });
 
     }
@@ -163,8 +165,9 @@ exports.getCart = async (req, res) => {
 
     } catch (error) {
 
-        res.status(500).json({
-            message: error.message
+        sendSafeError(res, error, {
+            context: "Cart lookup",
+            message: "Unable to load cart"
         });
 
     }
@@ -231,8 +234,9 @@ exports.updateCartQuantity = async (req, res) => {
 
     } catch (error) {
 
-        res.status(500).json({
-            message: error.message
+        sendSafeError(res, error, {
+            context: "Cart update",
+            message: "Unable to update cart"
         });
 
     }
@@ -299,8 +303,9 @@ exports.removeFromCart = async (req, res) => {
 
     } catch (error) {
 
-        res.status(500).json({
-            message: error.message
+        sendSafeError(res, error, {
+            context: "Cart removal",
+            message: "Unable to remove item from cart"
         });
 
     }
@@ -328,8 +333,9 @@ exports.clearCart = async (req, res) => {
 
     } catch (error) {
 
-        res.status(500).json({
-            message: error.message
+        sendSafeError(res, error, {
+            context: "Cart clear",
+            message: "Unable to clear cart"
         });
 
     }

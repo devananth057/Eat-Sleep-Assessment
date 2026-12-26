@@ -1,6 +1,7 @@
 
 const Restaurant = require("../models/Restaurant");
 const Food = require("../models/Food");
+const sendSafeError = require("../utils/sendSafeError");
 
 // GET ALL ACTIVE RESTAURANTS
 exports.getRestaurants = async (req, res) => {
@@ -14,8 +15,9 @@ exports.getRestaurants = async (req, res) => {
 
     } catch (error) {
 
-        res.status(500).json({
-            message: error.message
+        sendSafeError(res, error, {
+            context: "Restaurant listing",
+            message: "Unable to load restaurants"
         });
 
     }
@@ -33,8 +35,9 @@ exports.getAllRestaurants = async (req, res) => {
 
     } catch (error) {
 
-        res.status(500).json({
-            message: error.message
+        sendSafeError(res, error, {
+            context: "Admin restaurant listing",
+            message: "Unable to load restaurants"
         });
 
     }
@@ -71,8 +74,9 @@ exports.getRestaurantById = async (req, res) => {
             });
         }
 
-        res.status(500).json({
-            message: error.message
+        sendSafeError(res, error, {
+            context: "Restaurant lookup",
+            message: "Unable to load restaurant"
         });
 
     }
@@ -110,8 +114,9 @@ exports.addRestaurant = async (req, res) => {
 
     } catch (error) {
 
-        res.status(500).json({
-            message: error.message
+        sendSafeError(res, error, {
+            context: "Restaurant creation",
+            message: "Unable to create restaurant"
         });
 
     }
@@ -158,8 +163,9 @@ exports.updateRestaurant = async (req, res) => {
 
     } catch (error) {
 
-        res.status(500).json({
-            message: error.message
+        sendSafeError(res, error, {
+            context: "Restaurant update",
+            message: "Unable to update restaurant"
         });
 
     }
@@ -193,8 +199,9 @@ exports.deleteRestaurant = async (req, res) => {
 
     } catch (error) {
 
-        res.status(500).json({
-            message: error.message
+        sendSafeError(res, error, {
+            context: "Restaurant deletion",
+            message: "Unable to delete restaurant"
         });
 
     }

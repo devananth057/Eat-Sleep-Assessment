@@ -5,6 +5,7 @@ const dotenv = require("dotenv");
 
 dotenv.config();
 
+const validateEnv = require("./config/validateEnv");
 const connectDB = require("./config/db");
 const createAdmin = require("./utils/createAdmin");
 const seedDemo = require("./utils/seedDemo");
@@ -52,6 +53,7 @@ const startServer = async () => {
 
     try {
 
+        validateEnv();
         await connectDB();
 
         await createAdmin();
